@@ -109,6 +109,14 @@ main{padding:12px 12px 90px}
 #md.detail-genset .mb{padding:18px 14px calc(18px + env(safe-area-inset-bottom,0px))}
 }
 @media(max-width:760px){#menuBtn,.sbt{display:none!important}#app.collapsed .side{margin-left:0;opacity:1;pointer-events:auto}}
+.map-popup-list{max-height:260px!important}
+.mu-item{cursor:pointer}.mu-item:hover{background:#f1f5f9}
+.mu-cnt{font-size:11px;color:#64748b;margin-top:2px}.mu-cnt u{text-decoration:none;color:#2563eb;font-weight:700;margin-left:4px}
+.mu-det{margin-top:6px;padding:6px 8px;background:#eef2f7;border-radius:8px;font-size:11px;color:#1e293b;cursor:default}
+.mu-det h5{margin:6px 0 2px;font-size:11px}.mu-det h5:first-child{margin-top:0}
+.mu-det .ln{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 0;border-bottom:1px dashed #cbd5e1}.mu-det .ln span:first-child{flex:1;min-width:0}
+.mu-tg{color:#fff;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:700;white-space:nowrap}
+.mu-more{color:#64748b;font-size:10.5px;padding:2px 0}
 /* Peta Indonesia: mengikuti lebar dashboard dan responsif */
 .map-card{width:100%;min-width:0;overflow:hidden}
 .map-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
@@ -345,6 +353,27 @@ function validIndonesiaCoord(coord){
  return Array.isArray(coord)&&coord.length===2&&Number.isFinite(Number(coord[0]))&&Number.isFinite(Number(coord[1]))&&
   Number(coord[0])>=-11.5&&Number(coord[0])<=6.8&&Number(coord[1])>=94&&Number(coord[1])<=142.5;
 }
+
+// Data maintenance & breakdown per unit untuk popup peta
+function unitMaint(kd,r){const t=String(r.toko||'').trim().toUpperCase();return (DB.maint||[]).filter(m=>String(m.jenis||'').toLowerCase()===kd&&String(m.toko||'').trim().toUpperCase()===t).sort((a,b)=>String(b.tanggal||'').localeCompare(String(a.tanggal||'')))}
+function unitBd(kd,r){const id=(kd==='genset'?'GEN-':'TRF-')+r.id;return (DB.breakdown||[]).filter(b=>String(b.assetId||'')===id).sort((a,b)=>String(b.tanggal||'').localeCompare(String(a.tanggal||'')))}
+function mapUnitInfo(el,ev){
+ if(ev&&ev.target&&ev.target.closest('.mu-det'))return;
+ const det=el.querySelector('.mu-det');if(!det)return;
+ if(!det.hidden){det.hidden=true}else{
+  const kd=el.dataset.k,row=(DB[kd]||[]).find(x=>String(x.id)===el.dataset.id);
+  if(!row)return;
+  const M=unitMaint(kd,row),B=unitBd(kd,row),N=3,dt=x=>esc(String(x.tanggal||'-').slice(0,10));
+  const tag=(t,c)=>`<span class="mu-tg" style="background:${c}">${esc(t||'-')}</span>`;
+  const mCol=t=>t==='Selesai'?'#16a34a':t==='Proses'?'#d97706':'#2563eb';
+  const bCol=t=>t==='Selesai'?'#16a34a':'#dc2626';
+  const mh=M.length?M.slice(0,N).map(x=>`<div class="ln"><span>${dt(x)} \u00b7 ${esc(x.pekerjaan||'-')}</span>${tag(x.status,mCol(x.status))}</div>`).join('')+(M.length>N?`<div class="mu-more">+${M.length-N} lainnya di menu Maintenance</div>`:''):'<div class="mu-more">Belum ada data maintenance</div>';
+  const bh=B.length?B.slice(0,N).map(x=>`<div class="ln"><span>${dt(x)} \u00b7 ${esc(x.kerusakan||'-')} (${esc(x.tingkat||'-')})</span>${tag(x.status,bCol(x.status))}</div>`).join('')+(B.length>N?`<div class="mu-more">+${B.length-N} lainnya di menu Breakdown</div>`:''):'<div class="mu-more">Belum ada data breakdown</div>';
+  det.innerHTML=`<h5>\ud83d\udee0 Maintenance (${M.length})</h5>${mh}<h5>\ud83d\udea8 Breakdown (${B.length})</h5>${bh}`;
+  det.hidden=false;
+ }
+ try{const pp=assetMapInstance&&assetMapInstance._popup;if(pp)pp.update()}catch(e){}
+}
 async function drawAssetMap(){
  const el=$('#assetMap');
  if(!el||typeof L==='undefined')return;
@@ -401,18 +430,18 @@ async function drawAssetMap(){
  const bounds=[];
  Object.values(grouped).forEach(group=>{
   bounds.push(group.coord);
-  const isBad=(kd,r)=>BAD.has(kd+':'+r.id);const makeList=(rows,kd)=>rows.map(r=>`<div><b>${esc(r.toko||'Tanpa nama')}</b>${isBad(kd,r)?' <span style="color:#dc2626;font-weight:700">BREAKDOWN</span>':''}<br>${esc(r.kapasitas||'Kapasitas belum diisi')}${r.merk?' \u00b7 '+esc(r.merk):''}</div>`).join('');
+  const isBad=(kd,r)=>BAD.has(kd+':'+r.id);const makeList=(rows,kd)=>rows.map(r=>{const mc=unitMaint(kd,r).length,bc=unitBd(kd,r).length;return `<div class="mu-item" data-k="${kd}" data-id="${r.id}" onclick="mapUnitInfo(this,event)"><b>${esc(r.toko||'Tanpa nama')}</b>${isBad(kd,r)?' <span style="color:#dc2626;font-weight:700">BREAKDOWN</span>':''}<br>${esc(r.kapasitas||'Kapasitas belum diisi')}${r.merk?' \u00b7 '+esc(r.merk):''}<div class="mu-cnt">\ud83d\udee0 ${mc} \u00b7 \ud83d\udea8 ${bc} <u>detail \u25be</u></div><div class="mu-det" hidden></div></div>`}).join('');
   // Dua jenis aset memakai pin terpisah dan warna berbeda.
   // Anchor digeser kiri/kanan agar kedua pin tetap terlihat pada kota yang sama.
   if(group.genset.length){
    const iconG=L.divIcon({className:'',html:'<div class="asset-pin" style="background:'+(group.genset.some(r=>isBad('genset',r))?'#dc2626':'#16a34a')+'"><span>G</span></div>',iconSize:[30,36],iconAnchor:[8,34],popupAnchor:[-7,-32]});
    const popupG=`<b>\u26a1 GENSET \u2014 ${esc(group.city)}</b><br><b>${group.genset.length} unit</b><div class="map-popup-list">${makeList(group.genset,'genset')}</div>`;
-   L.marker(group.coord,{icon:iconG,zIndexOffset:500}).addTo(map).bindPopup(popupG);
+   L.marker(group.coord,{icon:iconG,zIndexOffset:500}).addTo(map).bindPopup(popupG,{maxWidth:300,minWidth:230});
   }
   if(group.trafo.length){
    const iconT=L.divIcon({className:'',html:'<div class="asset-pin" style="background:'+(group.trafo.some(r=>isBad('trafo',r))?'#dc2626':'#2563eb')+'"><span>T</span></div>',iconSize:[30,36],iconAnchor:[22,34],popupAnchor:[7,-32]});
    const popupT=`<b>\ud83d\udd0c TRAFO \u2014 ${esc(group.city)}</b><br><b>${group.trafo.length} unit</b><div class="map-popup-list">${makeList(group.trafo,'trafo')}</div>`;
-   L.marker(group.coord,{icon:iconT,zIndexOffset:600}).addTo(map).bindPopup(popupT);
+   L.marker(group.coord,{icon:iconT,zIndexOffset:600}).addTo(map).bindPopup(popupT,{maxWidth:300,minWidth:230});
   }
  });
  const mappedCities=Object.keys(grouped);
