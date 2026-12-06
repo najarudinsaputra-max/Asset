@@ -355,8 +355,19 @@ function validIndonesiaCoord(coord){
 }
 
 // Data maintenance & breakdown per unit untuk popup peta
-function unitMaint(kd,r){const t=String(r.toko||'').trim().toUpperCase();return (DB.maint||[]).filter(m=>String(m.jenis||'').toLowerCase()===kd&&String(m.toko||'').trim().toUpperCase()===t).sort((a,b)=>String(b.tanggal||'').localeCompare(String(a.tanggal||'')))}
-function unitBd(kd,r){const id=(kd==='genset'?'GEN-':'TRF-')+r.id;return (DB.breakdown||[]).filter(b=>String(b.assetId||'')===id).sort((a,b)=>String(b.tanggal||'').localeCompare(String(a.tanggal||'')))}
+const nk=v=>String(v==null?'':v).toUpperCase().replace(/[^A-Z0-9]/g,'');
+const byDate=(x,y)=>String(y.tanggal||'').localeCompare(String(x.tanggal||''));
+const bdKey=(kd,r)=>(kd==='genset'?'GEN-':'TRF-')+r.id;
+function unitMaint(kd,r){const t=nk(r.toko),id=bdKey(kd,r);return (DB.maint||[]).filter(m=>{
+ const j=String(m.jenis||'').toLowerCase();if(j&&j!==kd)return false;
+ if(m.assetId&&String(m.assetId).trim().toUpperCase()===id)return true;
+ const mt=nk(m.toko||m.lokasi);if(!t||!mt)return false;
+ return mt===t||(t.length>=5&&(mt.startsWith(t)||t.startsWith(mt)))}).sort(byDate)}
+function unitBd(kd,r){const t=nk(r.toko),id=bdKey(kd,r);return (DB.breakdown||[]).filter(b=>{
+ const j=String(b.jenis||'').toLowerCase();if(j&&j!==kd)return false;
+ const aid=String(b.assetId||'').trim().toUpperCase();
+ if(aid)return aid===id;
+ return !!t&&nk(b.lokasi).startsWith(t)}).sort(byDate)}
 function mapUnitInfo(el,ev){
  if(ev&&ev.target&&ev.target.closest('.mu-det'))return;
  const det=el.querySelector('.mu-det');if(!det)return;
@@ -381,6 +392,7 @@ async function drawAssetMap(){
  const indonesiaBounds=L.latLngBounds([[-11.5,93.0],[6.8,142.5]]);
  const map=L.map(el,{scrollWheelZoom:false,maxBounds:indonesiaBounds,maxBoundsViscosity:1,minZoom:4,maxZoom:18,zoomSnap:0.25,zoomControl:true});
  assetMapInstance=map;
+ map.on('popupopen',e=>{const root=e.popup&&e.popup.getElement&&e.popup.getElement();if(!root||root._muBound)return;root._muBound=1;root.addEventListener('click',ev=>{const it=ev.target.closest('.mu-item');if(it&&root.contains(it))mapUnitInfo(it,ev)})});
  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
   maxZoom:18,noWrap:true,bounds:indonesiaBounds,attribution:'&copy; OpenStreetMap'
  }).addTo(map);
@@ -430,7 +442,7 @@ async function drawAssetMap(){
  const bounds=[];
  Object.values(grouped).forEach(group=>{
   bounds.push(group.coord);
-  const isBad=(kd,r)=>BAD.has(kd+':'+r.id);const makeList=(rows,kd)=>rows.map(r=>{const mc=unitMaint(kd,r).length,bc=unitBd(kd,r).length;return `<div class="mu-item" data-k="${kd}" data-id="${r.id}" onclick="mapUnitInfo(this,event)"><b>${esc(r.toko||'Tanpa nama')}</b>${isBad(kd,r)?' <span style="color:#dc2626;font-weight:700">BREAKDOWN</span>':''}<br>${esc(r.kapasitas||'Kapasitas belum diisi')}${r.merk?' \u00b7 '+esc(r.merk):''}<div class="mu-cnt">\ud83d\udee0 ${mc} \u00b7 \ud83d\udea8 ${bc} <u>detail \u25be</u></div><div class="mu-det" hidden></div></div>`}).join('');
+  const isBad=(kd,r)=>BAD.has(kd+':'+r.id);const makeList=(rows,kd)=>rows.map(r=>{const mc=unitMaint(kd,r).length,bc=unitBd(kd,r).length;return `<div class="mu-item" data-k="${kd}" data-id="${r.id}"><b>${esc(r.toko||'Tanpa nama')}</b>${isBad(kd,r)?' <span style="color:#dc2626;font-weight:700">BREAKDOWN</span>':''}<br>${esc(r.kapasitas||'Kapasitas belum diisi')}${r.merk?' \u00b7 '+esc(r.merk):''}<div class="mu-cnt">\ud83d\udee0 ${mc} \u00b7 \ud83d\udea8 ${bc} <u>detail \u25be</u></div><div class="mu-det" hidden></div></div>`}).join('');
   // Dua jenis aset memakai pin terpisah dan warna berbeda.
   // Anchor digeser kiri/kanan agar kedua pin tetap terlihat pada kota yang sama.
   if(group.genset.length){
