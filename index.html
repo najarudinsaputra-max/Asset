@@ -121,6 +121,8 @@ main{padding:12px 12px 90px}
 .udtg{color:#fff;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700;white-space:nowrap}
 .udsum{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
 #assetMap{isolation:isolate;z-index:0}
+.map-card.map-max{position:fixed;inset:0;z-index:28;width:auto;margin:0;border-radius:0;display:flex;flex-direction:column;padding:calc(12px + env(safe-area-inset-top,0px)) 14px calc(12px + env(safe-area-inset-bottom,0px));background:var(--card);-webkit-backdrop-filter:none;backdrop-filter:none;overflow:hidden}
+.map-card.map-max #assetMap{flex:1;height:auto!important;min-height:0}
 /* Peta Indonesia: mengikuti lebar dashboard dan responsif */
 .map-card{width:100%;min-width:0;overflow:hidden}
 .map-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
@@ -284,7 +286,7 @@ function pDash(){
    </div>
    <div class="map-stats"><span class="map-stat">\u26a1 Total Genset: <b>${g.length}</b></span><span class="map-stat">\ud83d\udd0c Total Trafo: <b>${t.length}</b></span><span class="map-stat">\ud83d\udccd Kota terpetakan: <b id="mapCityCount">-</b></span><span class="map-stat">\u26a0\ufe0f Belum terpetakan: <b id="mapUnmappedCount">-</b></span><span class="map-stat">\ud83d\udea8 Breakdown aktif: <b>${ba}</b></span></div>
    <div id="assetMap" role="application" aria-label="Peta persebaran aset genset dan trafo Indonesia"></div>
-   <p class="mu" style="font-size:11px;margin:8px 0 0">Pin hijau bertanda G = Genset, pin biru bertanda T = Trafo. Jika berada di kota yang sama, kedua pin digeser sedikit ke samping agar mudah dibedakan. Pin berubah merah jika ada unit breakdown yang belum selesai, dan kembali ke warna semula setelah status penanganan Selesai. Klik pin untuk melihat daftar aset.</p>
+   <p class="mu" style="font-size:11px;margin:8px 0 0">Pin hijau bertanda G = Genset, pin biru bertanda T = Trafo. Jika berada di kota yang sama, kedua pin digeser sedikit ke samping agar mudah dibedakan. Pin berubah merah jika ada unit breakdown yang belum selesai, dan kembali ke warna semula setelah status penanganan Selesai. Klik pin untuk melihat daftar aset. Scroll mouse ke bawah pada peta untuk memperbesar tampilan, scroll ke atas (atau tekan Esc) untuk memperkecil.</p>
   </div>`}
 // PETA PERSEBARAN ASET: koordinat referensi kota/kabupaten (bukan titik persis toko).
 const CITY_COORDS={
@@ -399,13 +401,31 @@ function udRender(){
  <small class="mu" style="display:block;margin-top:6px">Maintenance dicocokkan berdasarkan nama toko; breakdown berdasarkan Asset ID unit. Klik baris untuk membuka detailnya.</small>
  <div class="acts"><button class="bt ol" onclick="closeM();go('mnt')">Menu Maintenance</button><button class="bt ol" onclick="closeM();go('bd')">Menu Breakdown</button><button class="bt" onclick="closeM()">Tutup</button></div>`;
 }
+// Maksimalkan / minimalkan kartu peta (scroll mouse)
+function mapSetMax(card,on){
+ if(!card||card.classList.contains('map-max')===on)return;
+ if(on){const ph=document.createElement('div');ph.style.height=(card.offsetHeight+12)+'px';card.parentNode.insertBefore(ph,card);card._ph=ph;card.classList.add('map-max')}
+ else{card.classList.remove('map-max');if(card._ph){card._ph.remove();card._ph=null}}
+ [0,80,300].forEach(t=>setTimeout(()=>{try{if(assetMapInstance)assetMapInstance.invalidateSize()}catch(e){}},t));
+}
+if(!window._mapEscBound){window._mapEscBound=1;document.addEventListener('keydown',e=>{if(e.key==='Escape'){const c=document.querySelector('.map-card.map-max');if(c)mapSetMax(c,false)}})}
 async function drawAssetMap(){
  const el=$('#assetMap');
  if(!el||typeof L==='undefined')return;
  if(assetMapInstance){assetMapInstance.remove();assetMapInstance=null}
  const indonesiaBounds=L.latLngBounds([[-11.5,93.0],[6.8,142.5]]);
- const map=L.map(el,{scrollWheelZoom:false,maxBounds:indonesiaBounds,maxBoundsViscosity:1,minZoom:4,maxZoom:18,zoomSnap:0.25,zoomControl:true});
+ const map=L.map(el,{scrollWheelZoom:false,maxBounds:indonesiaBounds,maxBoundsViscosity:1,minZoom:4,maxZoom:18,zoomSnap:0.25,zoomControl:false});
  assetMapInstance=map;
+ const mapCard=el.closest('.map-card');let mapLock=0;
+ if(mapCard)mapCard.addEventListener('wheel',ev=>{
+  const dy=ev.deltaY;if(!dy)return;
+  const isMax=mapCard.classList.contains('map-max'),want=dy>0;
+  if(!isMax&&!el.contains(ev.target))return;
+  if(!want&&!isMax)return;
+  ev.preventDefault();
+  if(want===isMax||Date.now()<mapLock)return;
+  mapLock=Date.now()+600;mapSetMax(mapCard,want);
+ },{passive:false});
  map.on('popupopen',e=>{const root=e.popup&&e.popup.getElement&&e.popup.getElement();if(!root||root._muBound)return;root._muBound=1;root.addEventListener('click',ev=>{const it=ev.target.closest('.mu-item');if(it&&root.contains(it))openUnitDetail(it.dataset.k,it.dataset.id)})});
  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
   maxZoom:18,noWrap:true,bounds:indonesiaBounds,attribution:'&copy; OpenStreetMap'
