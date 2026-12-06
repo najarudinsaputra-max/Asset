@@ -117,6 +117,10 @@ main{padding:12px 12px 90px}
 .mu-det .ln{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 0;border-bottom:1px dashed #cbd5e1}.mu-det .ln span:first-child{flex:1;min-width:0}
 .mu-tg{color:#fff;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:700;white-space:nowrap}
 .mu-more{color:#64748b;font-size:10.5px;padding:2px 0}
+#md.detail-unit .mb{width:min(880px,100%)}
+.udtg{color:#fff;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700;white-space:nowrap}
+.udsum{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+#assetMap{isolation:isolate;z-index:0}
 /* Peta Indonesia: mengikuti lebar dashboard dan responsif */
 .map-card{width:100%;min-width:0;overflow:hidden}
 .map-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
@@ -368,22 +372,32 @@ function unitBd(kd,r){const t=nk(r.toko),id=bdKey(kd,r);return (DB.breakdown||[]
  const aid=String(b.assetId||'').trim().toUpperCase();
  if(aid)return aid===id;
  return !!t&&nk(b.lokasi).startsWith(t)}).sort(byDate)}
-function mapUnitInfo(el,ev){
- if(ev&&ev.target&&ev.target.closest('.mu-det'))return;
- const det=el.querySelector('.mu-det');if(!det)return;
- if(!det.hidden){det.hidden=true}else{
-  const kd=el.dataset.k,row=(DB[kd]||[]).find(x=>String(x.id)===el.dataset.id);
-  if(!row)return;
-  const M=unitMaint(kd,row),B=unitBd(kd,row),N=3,dt=x=>esc(String(x.tanggal||'-').slice(0,10));
-  const tag=(t,c)=>`<span class="mu-tg" style="background:${c}">${esc(t||'-')}</span>`;
-  const mCol=t=>t==='Selesai'?'#16a34a':t==='Proses'?'#d97706':'#2563eb';
-  const bCol=t=>t==='Selesai'?'#16a34a':'#dc2626';
-  const mh=M.length?M.slice(0,N).map(x=>`<div class="ln"><span>${dt(x)} \u00b7 ${esc(x.pekerjaan||'-')}</span>${tag(x.status,mCol(x.status))}</div>`).join('')+(M.length>N?`<div class="mu-more">+${M.length-N} lainnya di menu Maintenance</div>`:''):'<div class="mu-more">Belum ada data maintenance</div>';
-  const bh=B.length?B.slice(0,N).map(x=>`<div class="ln"><span>${dt(x)} \u00b7 ${esc(x.kerusakan||'-')} (${esc(x.tingkat||'-')})</span>${tag(x.status,bCol(x.status))}</div>`).join('')+(B.length>N?`<div class="mu-more">+${B.length-N} lainnya di menu Breakdown</div>`:''):'<div class="mu-more">Belum ada data breakdown</div>';
-  det.innerHTML=`<h5>\ud83d\udee0 Maintenance (${M.length})</h5>${mh}<h5>\ud83d\udea8 Breakdown (${B.length})</h5>${bh}`;
-  det.hidden=false;
- }
- try{const pp=assetMapInstance&&assetMapInstance._popup;if(pp)pp.update()}catch(e){}
+let UDS=null;
+const udCol=(t,bd)=>t==='Selesai'?'#16a34a':bd?'#dc2626':t==='Proses'?'#d97706':'#2563eb';
+function openUnitDetail(kd,id){
+ const row=(DB[kd]||[]).find(x=>String(x.id)===String(id));if(!row)return;
+ const M=unitMaint(kd,row),B=unitBd(kd,row);
+ const items=M.map(x=>({k:'maint',x})).concat(B.map(x=>({k:'breakdown',x}))).sort((a,b)=>byDate(a.x,b.x));
+ UDS={kd,row,M,B,items,f:'all'};
+ $('#md').classList.remove('detail-genset');$('#md').classList.add('detail-unit');
+ udRender();$('#md').style.display='flex';
+}
+function udFilter(f){if(UDS){UDS.f=f;udRender()}}
+function udRender(){
+ const {kd,row,M,B,items,f}=UDS;
+ const act=B.filter(b=>b.status!=='Selesai').length;
+ const list=items.filter(i=>f==='all'||i.k===f);
+ const rows=list.map(i=>{const x=i.x,bd=i.k==='breakdown';
+  const ket=bd?`<b>${esc(x.kerusakan||'-')}</b> (${esc(x.tingkat||'-')})${x.deskripsi?'<br><span class="mu">'+esc(x.deskripsi)+'</span>':''}`:`<b>${esc(x.pekerjaan||'-')}</b>${x.catatan?'<br><span class="mu">'+esc(x.catatan)+'</span>':''}`;
+  return `<tr${x.id?` onclick="openForm('${i.k}','${esc(x.id)}')"`:''}><td>${esc(String(x.tanggal||'-').slice(0,10))}</td><td><span class="udtg" style="background:${bd?'#dc2626':'#2563eb'}">${bd?'\ud83d\udea8 Breakdown':'\ud83d\udee0 Maintenance'}</span></td><td style="white-space:normal;min-width:190px">${ket}</td><td><span class="udtg" style="background:${udCol(x.status,bd)}">${esc(x.status||'-')}</span></td><td>${esc((bd?x.pelapor:x.teknisi)||'-')}</td></tr>`}).join('')||'<tr><td colspan="5" class="mu" style="text-align:center;padding:18px">Belum ada data untuk unit ini</td></tr>';
+ const tabs=[['all','Semua ('+items.length+')'],['maint','Maintenance ('+M.length+')'],['breakdown','Breakdown ('+B.length+')']].map(t=>`<button class="tt ${f===t[0]?'on':''}" onclick="udFilter('${t[0]}')">${t[1]}</button>`).join('');
+ const info=[row.kota,[row.merk,row.kapasitas].filter(Boolean).join(' '),row.status,row.area].filter(Boolean).map(esc).join(' \u00b7 ');
+ $('#mb').innerHTML=`<h3 style="margin:0 0 4px">${kd==='genset'?'\u26a1 Genset':'\ud83d\udd0c Trafo'} \u2014 ${esc(row.toko||'Tanpa nama')}</h3><div class="mu" style="margin-bottom:8px">${info}</div>
+ <div class="udsum"><span class="map-stat">\ud83d\udee0 Maintenance: <b>${M.length}</b></span><span class="map-stat">\ud83d\udea8 Breakdown: <b>${B.length}</b></span><span class="map-stat">Breakdown aktif: <b style="color:${act?'#dc2626':'inherit'}">${act}</b></span></div>
+ <div class="tabs" style="margin-bottom:8px;flex-wrap:wrap">${tabs}</div>
+ <div class="tw" style="max-height:52vh;overflow:auto"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Keterangan</th><th>Status</th><th>Petugas</th></tr></thead><tbody>${rows}</tbody></table></div>
+ <small class="mu" style="display:block;margin-top:6px">Maintenance dicocokkan berdasarkan nama toko; breakdown berdasarkan Asset ID unit. Klik baris untuk membuka detailnya.</small>
+ <div class="acts"><button class="bt ol" onclick="closeM();go('mnt')">Menu Maintenance</button><button class="bt ol" onclick="closeM();go('bd')">Menu Breakdown</button><button class="bt" onclick="closeM()">Tutup</button></div>`;
 }
 async function drawAssetMap(){
  const el=$('#assetMap');
@@ -392,7 +406,7 @@ async function drawAssetMap(){
  const indonesiaBounds=L.latLngBounds([[-11.5,93.0],[6.8,142.5]]);
  const map=L.map(el,{scrollWheelZoom:false,maxBounds:indonesiaBounds,maxBoundsViscosity:1,minZoom:4,maxZoom:18,zoomSnap:0.25,zoomControl:true});
  assetMapInstance=map;
- map.on('popupopen',e=>{const root=e.popup&&e.popup.getElement&&e.popup.getElement();if(!root||root._muBound)return;root._muBound=1;root.addEventListener('click',ev=>{const it=ev.target.closest('.mu-item');if(it&&root.contains(it))mapUnitInfo(it,ev)})});
+ map.on('popupopen',e=>{const root=e.popup&&e.popup.getElement&&e.popup.getElement();if(!root||root._muBound)return;root._muBound=1;root.addEventListener('click',ev=>{const it=ev.target.closest('.mu-item');if(it&&root.contains(it))openUnitDetail(it.dataset.k,it.dataset.id)})});
  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
   maxZoom:18,noWrap:true,bounds:indonesiaBounds,attribution:'&copy; OpenStreetMap'
  }).addTo(map);
@@ -442,7 +456,7 @@ async function drawAssetMap(){
  const bounds=[];
  Object.values(grouped).forEach(group=>{
   bounds.push(group.coord);
-  const isBad=(kd,r)=>BAD.has(kd+':'+r.id);const makeList=(rows,kd)=>rows.map(r=>{const mc=unitMaint(kd,r).length,bc=unitBd(kd,r).length;return `<div class="mu-item" data-k="${kd}" data-id="${r.id}"><b>${esc(r.toko||'Tanpa nama')}</b>${isBad(kd,r)?' <span style="color:#dc2626;font-weight:700">BREAKDOWN</span>':''}<br>${esc(r.kapasitas||'Kapasitas belum diisi')}${r.merk?' \u00b7 '+esc(r.merk):''}<div class="mu-cnt">\ud83d\udee0 ${mc} \u00b7 \ud83d\udea8 ${bc} <u>detail \u25be</u></div><div class="mu-det" hidden></div></div>`}).join('');
+  const isBad=(kd,r)=>BAD.has(kd+':'+r.id);const makeList=(rows,kd)=>rows.map(r=>{const mc=unitMaint(kd,r).length,bc=unitBd(kd,r).length;return `<div class="mu-item" data-k="${kd}" data-id="${r.id}"><b>${esc(r.toko||'Tanpa nama')}</b>${isBad(kd,r)?' <span style="color:#dc2626;font-weight:700">BREAKDOWN</span>':''}<br>${esc(r.kapasitas||'Kapasitas belum diisi')}${r.merk?' \u00b7 '+esc(r.merk):''}<div class="mu-cnt">\ud83d\udee0 ${mc} \u00b7 \ud83d\udea8 ${bc} <u>lihat detail \u203a</u></div></div>`}).join('');
   // Dua jenis aset memakai pin terpisah dan warna berbeda.
   // Anchor digeser kiri/kanan agar kedua pin tetap terlihat pada kota yang sama.
   if(group.genset.length){
@@ -590,7 +604,7 @@ function openForm(k,id){const o=id?DB[k].find(r=>r.id==id):{},ed=can(k);
   </label><img id="fotoPreview" class="photo" src="${esc(o.fotoUrl||'')}" alt="Foto ${LBL[k]}" style="${o.fotoUrl?'display:block':'display:none'}">
   ${!o.fotoUrl?'<p id="fotoEmpty" class="mu" style="font-size:12px">Belum ada foto. Pilih file untuk melihat pratinjau.</p>':''}</div>`:'';
  const detailGenset=k==='genset'&&!!id;
- $('#md').classList.toggle('detail-genset',detailGenset);
+ $('#md').classList.remove('detail-unit');$('#md').classList.toggle('detail-genset',detailGenset);
  $('#mb').innerHTML=`<h3 style="margin-top:0">${id?'Detail':'Tambah'} ${LBL[k]}</h3><div class="fg">${F[k].map(f=>{const v=o[f[0]]==null?'':o[f[0]],t=f[2],d=ed?'':'disabled';let el;
   if(t==='s'){const op=(!v||f[3].includes(v))?f[3]:[v,...f[3]];el=`<select id="f_${f[0]}" ${d}>${op.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('')}</select>`}
   else if(t==='assetStore')el=`<div class="bdw"><input type="hidden" id="f_toko" value="${esc(v)}"><input id="stQ" autocomplete="off" placeholder="Ketik untuk mencari toko..." value="${esc(v)}" ${d} oninput="stType()" onfocus="stShow()" onblur="$('#stList').hidden=true"><div id="stList" class="bdl" hidden></div></div>`;
@@ -606,7 +620,7 @@ function stShow(){const q=$('#stQ').value.toLowerCase().trim(),box=$('#stList');
 function stType(){const q=$('#stQ').value.trim().toLowerCase(),u=stList().find(x=>x.toLowerCase()===q);$('#f_toko').value=u||'';stShow()}
 function stSet(v){$('#f_toko').value=v;$('#stQ').value=v;$('#stList').hidden=true}
 function refreshStoreOptions(){const h=$('#f_toko');if(!h)return;if(!stList().includes(h.value)){h.value='';$('#stQ').value=''}}
-function closeM(){$('#md').style.display='none';$('#md').classList.remove('detail-genset')}
+function closeM(){$('#md').style.display='none';$('#md').classList.remove('detail-genset','detail-unit')}
 function previewFoto(input){
  const file=input.files&&input.files[0],img=$('#fotoPreview'),empty=$('#fotoEmpty');
  if(!file)return;
